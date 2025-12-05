@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../reportes/reportes_screen.dart';
 import '../alertas/alertas_screen.dart';
 import '../perfil/perfil_screen.dart';
+import '../../../services/open_meteo_service.dart';
+import '../../../services/alerta_service.dart';
+import '../../../models/alerta.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -54,8 +57,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
 /// =============================
 /// Dashboard principal resumido
 /// =============================
-class _DashboardHome extends StatelessWidget {
+class _DashboardHome extends StatefulWidget {
   const _DashboardHome();
+
+  @override
+  State<_DashboardHome> createState() => _DashboardHomeState();
+}
+
+class _DashboardHomeState extends State<_DashboardHome> {
+  Map<String, dynamic>? _airQualityData;
+  List<Alerta> _alertas = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    // Cargar datos en paralelo
+    final results = await Future.wait([
+      OpenMeteoService.getAirQuality(),
+      AlertaService.getMisAlertas(),
+    ]);
+
+    if (!mounted) return;
+
+    final airQualityResult = results[0];
+    final alertasResult = results[1];
+
+    if (airQualityResult['success']) {
+      setState(() {
+        _airQualityData = airQualityResult;
+      });
+    }
+
+    if (alertasResult['success']) {
+      setState(() {
+        _alertas = (alertasResult['alertas'] as List<Alerta>).take(3).toList();
+      });
+    }
+
+    setState(() {
+      _isLoading = false;
+      if (!airQualityResult['success']) {
+        _errorMessage = airQualityResult['message'];
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,66 +127,221 @@ class _DashboardHome extends StatelessWidget {
         ),
       ),
       child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [orange, deepOrange],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
-                  borderRadius: BorderRadius.all(Radius.circular(20)),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text(
-                      "Panel Ambiental — Santa Cruz",
-                      style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+        child: RefreshIndicator(
+          onRefresh: _loadData,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [orange, deepOrange],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
                     ),
-                    SizedBox(height: 6),
-                    Text("Resumen general de métricas ambientales",
-                        style: TextStyle(color: Colors.white70, fontSize: 13)),
-                  ],
+                    borderRadius: BorderRadius.all(Radius.circular(20)),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Text(
+                        "Panel Ambiental — Santa Cruz",
+                        style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                      ),
+                      SizedBox(height: 6),
+                      Text("Calidad del aire en tiempo real",
+                          style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
 
-              // KPI Cards
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                children: const [
-                  _KpiCard(title: "ICA promedio", value: "58", subtitle: "Moderado"),
-                  _KpiCard(title: "Zonas en alerta", value: "3", subtitle: "Centro, P3K"),
-                  _KpiCard(title: "Alertas enviadas", value: "27", subtitle: "24h últimas"),
-                  _KpiCard(title: "Quejas ciudadanas", value: "12", subtitle: "24h últimas"),
-                ],
-              ),
-              const SizedBox(height: 30),
+                // KPI Cards
+                if (_isLoading)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(40),
+                      child: CircularProgressIndicator(),
+                    ),
+                  )
+                else if (_errorMessage != null)
+                  Center(
+                    child: Column(
+                      children: [
+                        Icon(Icons.error_outline, size: 48, color: Colors.red.shade300),
+                        const SizedBox(height: 12),
+                        Text(_errorMessage!, style: const TextStyle(color: Colors.black54)),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: _loadData,
+                          style: ElevatedButton.styleFrom(backgroundColor: orange),
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    children: [
+                      _KpiCard(
+                        title: "PM2.5",
+                        value: _airQualityData!['pm2_5'],
+                        subtitle: "µg/m³",
+                      ),
+                      _KpiCard(
+                        title: "PM10",
+                        value: _airQualityData!['pm10'],
+                        subtitle: "µg/m³",
+                      ),
+                      _KpiCard(
+                        title: "Ozono (O₃)",
+                        value: _airQualityData!['ozone'],
+                        subtitle: "µg/m³",
+                      ),
+                      _KpiCard(
+                        title: "NO₂",
+                        value: _airQualityData!['nitrogen_dioxide'],
+                        subtitle: "µg/m³",
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 30),
 
-              // Últimas alertas (versión reducida)
-              const Text("Alertas recientes", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const SizedBox(height: 10),
-              Column(
-                children: const [
-                  _AlertCard(zone: "Centro", pollutant: "PM2.5", level: "Alto", time: "10:35"),
-                  _AlertCard(zone: "Equipetrol", pollutant: "NO₂", level: "Medio", time: "09:50"),
-                  _AlertCard(zone: "Plan 3,000", pollutant: "PM10", level: "Alto", time: "Ayer"),
-                ],
+                // Últimas alertas
+                const Text("Últimas alertas", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                const SizedBox(height: 10),
+                
+                if (_alertas.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Icon(Icons.notifications_outlined, size: 48, color: Colors.grey.shade300),
+                          const SizedBox(height: 8),
+                          const Text('No hay alertas recientes', style: TextStyle(color: Colors.black54)),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  Column(
+                    children: _alertas.map((alerta) {
+                      return _AlertCardFromApi(alerta: alerta);
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// =============================
+/// Widgets reutilizables
+/// =============================
+
+class _AlertCardFromApi extends StatelessWidget {
+  final Alerta alerta;
+  
+  const _AlertCardFromApi({required this.alerta});
+
+  Color _getColorBySeverity(String severidad) {
+    switch (severidad.toLowerCase()) {
+      case "critical":
+      case "crítico":
+        return Colors.red.shade700;
+      case "high":
+      case "alto":
+        return Colors.orange.shade700;
+      case "medium":
+      case "medio":
+        return Colors.orange.shade400;
+      case "low":
+      case "bajo":
+        return Colors.green;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  String _formatTime(String fechaCreacion) {
+    try {
+      final fecha = DateTime.parse(fechaCreacion);
+      final ahora = DateTime.now();
+      final diferencia = ahora.difference(fecha);
+      
+      if (diferencia.inMinutes < 60) {
+        return '${diferencia.inMinutes}m';
+      } else if (diferencia.inHours < 24) {
+        return '${diferencia.inHours}h';
+      } else {
+        return '${diferencia.inDays}d';
+      }
+    } catch (e) {
+      return 'Reciente';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _getColorBySeverity(alerta.severidad);
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.2)),
+        boxShadow: [
+          BoxShadow(color: color.withOpacity(0.05), blurRadius: 8, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(alerta.zona.nombre, style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+                Text(alerta.metrica, style: TextStyle(color: color, fontSize: 13)),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                alerta.severidad.toUpperCase(),
+                style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _formatTime(alerta.fechaCreacion),
+                style: const TextStyle(color: Colors.black45, fontSize: 12),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -165,50 +376,6 @@ class _KpiCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(value, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Colors.black87)),
           Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        ],
-      ),
-    );
-  }
-}
-
-class _AlertCard extends StatelessWidget {
-  final String zone, pollutant, level, time;
-  const _AlertCard({required this.zone, required this.pollutant, required this.level, required this.time});
-
-  @override
-  Widget build(BuildContext context) {
-    Color color = level == "Alto"
-        ? Colors.orange.shade800
-        : (level == "Medio" ? Colors.orange.shade400 : Colors.green);
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.2)),
-        boxShadow: [
-          BoxShadow(color: color.withOpacity(0.05), blurRadius: 8, offset: const Offset(0, 4)),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(zone, style: const TextStyle(fontWeight: FontWeight.bold)),
-              Text(pollutant, style: TextStyle(color: color)),
-            ],
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(level, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-              Text(time, style: const TextStyle(color: Colors.black45, fontSize: 12)),
-            ],
-          ),
         ],
       ),
     );

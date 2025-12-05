@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -12,6 +13,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   String? _errorMessage;
+  bool _isLoading = false;
 
   // Validación básica
   bool _validateEmail(String email) {
@@ -19,7 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return regex.hasMatch(email);
   }
 
-  void _handleLogin() {
+  Future<void> _handleLogin() async {
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
 
@@ -33,9 +35,31 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    setState(() => _errorMessage = null);
-    // TODO: agregar lógica de autenticación real aquí
-    Navigator.pushNamed(context, '/dashboard');
+    setState(() {
+      _errorMessage = null;
+      _isLoading = true;
+    });
+
+    try {
+      final result = await AuthService.login(email, password);
+
+      if (!mounted) return;
+
+      if (result['success']) {
+        Navigator.pushReplacementNamed(context, '/dashboard');
+      } else {
+        setState(() {
+          _errorMessage = result['message'] ?? 'Error al iniciar sesión';
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Error de conexión: ${e.toString()}';
+        _isLoading = false;
+      });
+    }
   }
 
   @override
@@ -186,7 +210,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 12),
                           ElevatedButton(
-                            onPressed: _handleLogin,
+                            onPressed: _isLoading ? null : _handleLogin,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFFF39A2E),
                               foregroundColor: Colors.white,
@@ -196,8 +220,17 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               elevation: 5,
                             ),
-                            child: const Text(
-                              "INGRESAR",
+                            child: _isLoading
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                    ),
+                                  )
+                                : const Text(
+                                    "INGRESAR",
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                             ),
                           ),

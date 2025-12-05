@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../../models/reporte.dart';
+import '../../../services/reporte_service.dart';
 
 
 class ReportesScreen extends StatefulWidget {
@@ -10,35 +12,42 @@ class ReportesScreen extends StatefulWidget {
 }
 
 class _ReportesScreenState extends State<ReportesScreen> {
-  final List<Map<String, dynamic>> _reportes = [
-    {
-      'id': 'R-2401',
-      'fecha': '2025-10-01',
-      'zona': 'Centro',
-      'riesgo': 'Alto',
-      'pm25': 46,
-      'ica': 82,
-      'estado': 'Pendiente',
-    },
-    {
-      'id': 'R-2402',
-      'fecha': '2025-10-01',
-      'zona': 'Norte',
-      'riesgo': 'Medio',
-      'pm25': 33,
-      'ica': 70,
-      'estado': 'Pendiente',
-    },
-    {
-      'id': 'R-2403',
-      'fecha': '2025-10-02',
-      'zona': 'Equipetrol',
-      'riesgo': 'Bajo',
-      'pm25': 19,
-      'ica': 50,
-      'estado': 'Enviado',
-    },
-  ];
+  List<Reporte> _reportes = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarReportes();
+  }
+
+  Future<void> _cargarReportes() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    final result = await ReporteService.getMisReportes();
+
+    if (!mounted) return;
+
+    if (result['success']) {
+      setState(() {
+        _reportes = result['reportes'];
+        _isLoading = false;
+      });
+    } else {
+      setState(() {
+        _errorMessage = result['message'];
+        _isLoading = false;
+      });
+    }
+  }
+
+  int get _totalEnviados => _reportes.where((r) => r.estado == 'Enviado').length;
+  int get _totalPendientes => _reportes.where((r) => r.estado == 'Pendiente').length;
+  int get _totalRiesgoAlto => _reportes.where((r) => r.riesgo.toLowerCase() == 'alto').length;
 
   @override
   Widget build(BuildContext context) {
@@ -48,133 +57,173 @@ class _ReportesScreenState extends State<ReportesScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFFDF8F3),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-
-
-            
-            children: [
-  // Header
-  Container(
-    decoration: const BoxDecoration(
-      gradient: LinearGradient(
-        colors: [orange, deepOrange],
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-      ),
-      borderRadius: BorderRadius.all(Radius.circular(20)),
-    ),
-    padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: const [
-        Text(
-          "Reportes ambientales",
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        SizedBox(height: 6),
-        Text(
-          "Listados y exportaciones (mock) · Santa Cruz",
-          style: TextStyle(color: Colors.white70, fontSize: 13),
-        ),
-      ],
-    ),
-  ).animate().fadeIn(duration: 400.ms).moveY(begin: 20, end: 0),
-
-  const SizedBox(height: 20),
-
-  // KPIs
-  GridView.count(
-    crossAxisCount: 2,
-    shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(),
-    crossAxisSpacing: 10,
-    mainAxisSpacing: 10,
-    children: const [
-      _KpiCard(title: "Total", value: "6"),
-      _KpiCard(title: "Enviados", value: "2"),
-      _KpiCard(title: "Pendientes", value: "4"),
-      _KpiCard(title: "Riesgo alto", value: "2"),
-    ],
-  ).animate().fadeIn(duration: 500.ms).moveY(begin: 10, end: 0),
-
-  const SizedBox(height: 25),
-
-  // Botones de acción
-  Row(
-    children: [
-      Expanded(
-        child: ElevatedButton.icon(
-          onPressed: () {},
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text("Generar ahora"),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: orange,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30)),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
+        child: RefreshIndicator(
+          onRefresh: _cargarReportes,
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _errorMessage != null
+                  ? _buildError()
+                  : _buildContent(orange, deepOrange),
         ),
       ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: OutlinedButton.icon(
-          onPressed: () {},
-          icon: const Icon(Icons.download_rounded, color: deepOrange),
-          label: const Text("Exportar CSV",
-              style: TextStyle(color: deepOrange)),
-          style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: deepOrange),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30)),
-            padding: const EdgeInsets.symmetric(vertical: 14),
+    );
+  }
+
+  Widget _buildError() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
+          const SizedBox(height: 16),
+          Text(
+            _errorMessage!,
+            style: const TextStyle(fontSize: 16, color: Colors.black54),
+            textAlign: TextAlign.center,
           ),
-        ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _cargarReportes,
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF39A2E)),
+            child: const Text('Reintentar'),
+          ),
+        ],
       ),
-    ],
-  ).animate().fadeIn(duration: 500.ms).moveY(begin: 20, end: 0),
+    );
+  }
 
-  const SizedBox(height: 25),
-
-  const Text(
-    "Últimos reportes",
-    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-  ),
-  const SizedBox(height: 10),
-
-  // ✅ Lista de reportes con animación individual (sin stagger)
-  Column(
-    children: List.generate(_reportes.length, (i) {
-      final r = _reportes[i];
-      return _ReporteCard(r: r)
-          .animate(delay: Duration(milliseconds: 100 * i))
-          .fadeIn(duration: const Duration(milliseconds: 400))
-          .addEffect(
-            MoveEffect(
-              begin: const Offset(0, 30),
-              end: Offset.zero,
-              duration: const Duration(milliseconds: 400),
-              curve: Curves.easeOutCubic,
+  Widget _buildContent(Color orange, Color deepOrange) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [orange, deepOrange],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+              borderRadius: const BorderRadius.all(Radius.circular(20)),
             ),
-          );
-    }),
-  ),
-],
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "Reportes ambientales",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  "${_reportes.length} reportes encontrados",
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ],
+            ),
+          ).animate().fadeIn(duration: 400.ms).moveY(begin: 20, end: 0),
 
+          const SizedBox(height: 20),
 
+          // KPIs
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            children: [
+              _KpiCard(title: "Total", value: "${_reportes.length}"),
+              _KpiCard(title: "Enviados", value: "$_totalEnviados"),
+              _KpiCard(title: "Pendientes", value: "$_totalPendientes"),
+              _KpiCard(title: "Riesgo alto", value: "$_totalRiesgoAlto"),
+            ],
+          ).animate().fadeIn(duration: 500.ms).moveY(begin: 10, end: 0),
 
+          const SizedBox(height: 25),
 
+          // Botones de acción
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _cargarReportes,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text("Actualizar"),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: orange,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(30)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: Icon(Icons.download_rounded, color: deepOrange),
+                  label: Text("Exportar CSV",
+                      style: TextStyle(color: deepOrange)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: deepOrange),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(30)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            ],
+          ).animate().fadeIn(duration: 500.ms).moveY(begin: 20, end: 0),
 
+          const SizedBox(height: 25),
 
+          const Text(
+            "Últimos reportes",
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
-        ),
+          const SizedBox(height: 10),
+
+          // Lista de reportes
+          if (_reportes.isEmpty)
+            Center(
+              child: Column(
+                children: [
+                  const SizedBox(height: 40),
+                  Icon(Icons.description_outlined, size: 64, color: Colors.grey.shade300),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No hay reportes disponibles',
+                    style: TextStyle(fontSize: 16, color: Colors.black54),
+                  ),
+                ],
+              ),
+            )
+          else
+            Column(
+              children: List.generate(_reportes.length, (i) {
+                final r = _reportes[i];
+                return _ReporteCard(r: r)
+                    .animate(delay: Duration(milliseconds: 100 * i))
+                    .fadeIn(duration: const Duration(milliseconds: 400))
+                    .addEffect(
+                      MoveEffect(
+                        begin: const Offset(0, 30),
+                        end: Offset.zero,
+                        duration: const Duration(milliseconds: 400),
+                        curve: Curves.easeOutCubic,
+                      ),
+                    );
+              }),
+            ),
+        ],
       ),
     );
   }
@@ -218,14 +267,15 @@ class _KpiCard extends StatelessWidget {
 }
 
 class _ReporteCard extends StatelessWidget {
-  final Map<String, dynamic> r;
+  final Reporte r;
   const _ReporteCard({required this.r});
 
   Color _colorRiesgo(String riesgo) {
-    switch (riesgo) {
-      case "Alto":
+    switch (riesgo.toLowerCase()) {
+      case "alto":
+      case "crítico":
         return Colors.red.shade700;
-      case "Medio":
+      case "medio":
         return Colors.orange.shade600;
       default:
         return Colors.green.shade700;
@@ -234,9 +284,9 @@ class _ReporteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final riesgoColor = _colorRiesgo(r['riesgo']);
+    final riesgoColor = _colorRiesgo(r.riesgo);
     final estadoColor =
-        r['estado'] == 'Enviado' ? Colors.green.shade700 : Colors.grey.shade600;
+        r.estado == 'Enviado' ? Colors.green.shade700 : Colors.grey.shade600;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -272,18 +322,18 @@ class _ReporteCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(r['zona'],
+                Text(r.zona.nombre,
                     style:
                         const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 const SizedBox(height: 2),
-                Text("PM2.5: ${r['pm25']}  ·  ICA: ${r['ica']}",
+                Text("PM2.5: ${r.pm25Promedio}  ·  PM10: ${r.pm10Promedio}",
                     style: const TextStyle(fontSize: 13, color: Colors.black54)),
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    _Badge(text: r['riesgo'], color: riesgoColor),
+                    _Badge(text: r.riesgo, color: riesgoColor),
                     const SizedBox(width: 6),
-                    _Badge(text: r['estado'], color: estadoColor),
+                    _Badge(text: r.estado, color: estadoColor),
                   ],
                 ),
               ],
@@ -292,7 +342,7 @@ class _ReporteCard extends StatelessWidget {
 
           // Fecha
           Text(
-            r['fecha'].toString().split('-').sublist(1).join('/'),
+            r.fechaReporte,
             style: const TextStyle(color: Colors.black54, fontSize: 12),
           ),
         ],
