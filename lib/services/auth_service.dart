@@ -34,6 +34,11 @@ class AuthService {
           'email': email,
           'password': password,
         }),
+      ).timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          throw Exception('Tiempo de espera agotado. Verifica tu conexión a internet.');
+        },
       );
 
       if (response.statusCode == 200) {
@@ -53,9 +58,19 @@ class AuthService {
         };
       }
     } catch (e) {
+      String errorMessage = 'Error de conexión';
+      
+      if (e.toString().contains('Failed host lookup')) {
+        errorMessage = 'No se puede conectar al servidor. Verifica tu conexión a internet o cambia de red WiFi.';
+      } else if (e.toString().contains('Tiempo de espera')) {
+        errorMessage = e.toString().replaceAll('Exception: ', '');
+      } else {
+        errorMessage = 'Error de conexión: ${e.toString()}';
+      }
+      
       return {
         'success': false,
-        'message': 'Error de conexión: ${e.toString()}'
+        'message': errorMessage
       };
     }
   }
